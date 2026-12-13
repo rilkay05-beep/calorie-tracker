@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#1f6f4a">
+<title>Calorie Tracker</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#f4f6f3;--card:#fff;--text:#18201b;--mut:#667069;--acc:#1f6f4a;--line:#dde2dc;--over:#b3401f}
+@media(prefers-color-scheme:dark){:root{--bg:#111512;--card:#1b211d;--text:#eef2ee;--mut:#9aa59d;--acc:#4cb581;--line:#2d352f;--over:#ff8a66}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 system-ui,sans-serif;padding:16px 16px 90px;max-width:520px;margin-inline:auto}
+[hidden]{display:none!important}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+h2{font-size:1rem;margin:0 0 8px}
+input,select,button{font:inherit;color:inherit;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:11px;width:100%;min-width:0}
+button{cursor:pointer}
+.primary{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.row{display:flex;gap:8px;align-items:center}
+.stack{display:grid;gap:8px}
+label{font-size:.8rem;color:var(--mut);display:block}
+.big{font-size:2.2rem;font-weight:700}
+.mut{color:var(--mut);font-size:.85rem}
+.bar{height:8px;background:var(--line);border-radius:8px;overflow:hidden;margin:4px 0 10px}
+.bar i{display:block;height:100%;background:var(--acc)}
+.over i{background:var(--over)}
+.item{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;border:0;border-top:1px solid var(--line);border-radius:0;background:none;padding:10px 0}
+.item span{overflow-wrap:anywhere;min-width:0}
+.item b{white-space:nowrap}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line)}
+nav button{border:0;border-radius:0;padding:18px}
+nav button.on{color:var(--acc);font-weight:700}
+</style>
+</head>
+<body>
+<main id="today">
+  <div class="row" style="margin-bottom:12px">
+    <button id="prev" style="width:52px" aria-label="Previous day">‹</button>
+    <input type="date" id="date" aria-label="Date">
+    <button id="next" style="width:52px" aria-label="Next day">›</button>
+  </div>
+  <section class="card" id="summary"></section>
+  <form class="card stack" id="form">
+    <h2 id="formTitle">Add food</h2>
+    <input id="name" placeholder="Food name" required>
+    <div class="row">
+      <select id="meal" aria-label="Meal"><option>Breakfast</option><option>Lunch</option><option>Dinner</option><option>Snacks</option></select>
+      <input id="kcal" type="number" inputmode="decimal" min="0" step="any" placeholder="Calories" required>
+    </div>
+    <div class="row">
+      <input id="p" type="number" inputmode="decimal" min="0" step="any" placeholder="Protein g">
+      <input id="c" type="number" inputmode="decimal" min="0" step="any" placeholder="Carbs g">
+      <input id="f" type="number" inputmode="decimal" min="0" step="any" placeholder="Fat g">
+    </div>
+    <button class="primary" id="save">Add</button>
+    <div class="row" id="editBtns" hidden><button type="button" id="cancel">Cancel</button><button type="button" id="del">Delete</button></div>
+  </form>
+  <div id="meals"></div>
+</main>
+<main id="history" hidden></main>
+<main id="settings" hidden>
+  <form class="card stack" id="goals">
+    <h2>Daily goals</h2>
+    <label>Calories<input id="gkcal" type="number" min="0" required></label>
+    <div class="row">
+      <label>Protein g<input id="gp" type="number" min="0" required></label>
+      <label>Carbs g<input id="gc" type="number" min="0" required></label>
+      <label>Fat g<input id="gf" type="number" min="0" required></label>
+    </div>
+    <button class="primary">Save goals</button>
+  </form>
+  <section class="card stack">
+    <h2>Backup</h2>
+    <button class="primary" id="share">Save to Google Drive</button>
+    <button id="download">Download backup file</button>
+    <button id="importBtn">Restore from backup</button>
+    <input type="file" id="file" accept=".csv,text/csv,text/comma-separated-values" hidden>
+    <div class="mut">Your data is stored only on this phone. Back it up regularly.</div>
+  </section>
+</main>
+<nav><button data-v="today" class="on">Day</button><button data-v="history">History</button><button data-v="settings">Settings</button></nav>
+<script>
+const KEY='calorie-tracker-v1', $=id=>document.getElementById(id);
+const MEALS=['Breakfast','Lunch','Dinner','Snacks'];
+let data={goals:{kcal:2000,p:100,c:250,f:70},entries:[]}, editing=null;
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s)data=s}catch(e){}
+const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){alert('Could not save on this device.')}};
+const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const esc=s=>String(s).replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
+const sum=(a,k)=>Math.round(a.reduce((t,e)=>t+(+e[k]||0),0)*10)/10;
+const day=d=>data.entries.filter(e=>e.date===d);
+$('date').value=iso(new Date());
+
+function bar(label,v,g,unit){return `<div class="row mut" style="justify-content:space-between"><span>${label}</span><span>${v} / ${g}${unit}</span></div><div class="bar ${v>g?'over':''}"><i style="width:${g?Math.min(100,v/g*100):0}%"></i></div>`}
+function render(){
+  const list=day($('date').value), g=data.goals, k=sum(list,'kcal'), left=Math.round(g.kcal-k);
+  $('summary').innerHTML=`<div class="big">${Math.abs(left)}</div><div class="mut" style="margin-bottom:10px">kcal ${left<0?'over goal':'left'}</div>`+bar('Calories',k,g.kcal,' kcal')+bar('Protein',sum(list,'p'),g.p,' g')+bar('Carbs',sum(list,'c'),g.c,' g')+bar('Fat',sum(list,'f'),g.f,' g');
+  $('meals').innerHTML=MEALS.map(m=>{const l=list.filter(e=>e.meal===m);return l.length?`<section class="card"><h2>${m} · ${sum(l,'kcal')} kcal</h2>${l.map(e=>`<button class="item" data-id="${esc(e.id)}"><span>${esc(e.name)}<br><small class="mut">P ${+e.p||0} · C ${+e.c||0} · F ${+e.f||0}</small></span><b>${+e.kcal} kcal</b></button>`).join('')}</section>`:''}).join('');
+  const dates=[...new Set(data.entries.map(e=>e.date))].sort().reverse();
+  $('history').innerHTML=`<section class="card"><h2>Past days</h2>${dates.length?dates.map(d=>`<button class="item" data-date="${esc(d)}"><span>${new Date(d+'T12:00').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'})}</span><b>${sum(day(d),'kcal')} kcal</b></button>`).join(''):'<div class="mut">Nothing logged yet.</div>'}</section>`;
+  for(const x of ['kcal','p','c','f'])$('g'+x).value=g[x];
+}
+function reset(){editing=null;$('form').reset();$('formTitle').textContent='Add food';$('save').textContent='Add';$('editBtns').hidden=true}
+function show(v){for(const m of document.querySelectorAll('main'))m.hidden=m.id!==v;for(const b of document.querySelectorAll('nav button'))b.classList.toggle('on',b.dataset.v===v);scrollTo(0,0)}
+document.querySelector('nav').onclick=e=>{if(e.target.dataset.v)show(e.target.dataset.v)};
+$('date').onchange=()=>{if(!$('date').value)$('date').value=iso(new Date());reset();render()};
+function shift(n){const d=new Date($('date').value+'T12:00');d.setDate(d.getDate()+n);$('date').value=iso(d);reset();render()}
+$('prev').onclick=()=>shift(-1);$('next').onclick=()=>shift(1);
+$('form').onsubmit=ev=>{ev.preventDefault();
+  const e={id:editing||Date.now().toString(36)+Math.random().toString(36).slice(2,7),date:$('date').value,meal:$('meal').value,name:$('name').value.trim(),kcal:+$('kcal').value,p:+$('p').value,c:+$('c').value,f:+$('f').value};
+  if(!e.name)return;
+  const i=data.entries.findIndex(x=>x.id===e.id);i<0?data.entries.push(e):data.entries[i]=e;
+  persist();const meal=e.meal;reset();$('meal').value=meal;render()};
+$('meals').onclick=ev=>{const b=ev.target.closest('[data-id]');if(!b)return;const e=data.entries.find(x=>x.id===b.dataset.id);editing=e.id;
+  for(const x of ['name','meal','kcal','p','c','f'])$(x).value=e[x];
+  $('formTitle').textContent='Edit food';$('save').textContent='Save';$('editBtns').hidden=false;$('form').scrollIntoView({behavior:'smooth'})};
+$('cancel').onclick=reset;
+$('del').onclick=()=>{if(!confirm('Delete this entry?'))return;data.entries=data.entries.filter(x=>x.id!==editing);persist();reset();render()};
+$('history').onclick=ev=>{const b=ev.target.closest('[data-date]');if(!b)return;$('date').value=b.dataset.date;reset();render();show('today')};
+$('goals').onsubmit=ev=>{ev.preventDefault();for(const x of ['kcal','p','c','f'])data.goals[x]=+$('g'+x).value;persist();render();alert('Goals saved.')};
+
+// Backup: CSV, so it opens in Google Sheets and Android can share it
+const COLS=['type','id','date','meal','name','kcal','p','c','f'];
+const cell=v=>{let s=String(v??'');if(/^[=+\-@']/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
+const toCSV=()=>[COLS,['goals','','','','',data.goals.kcal,data.goals.p,data.goals.c,data.goals.f],...data.entries.map(e=>['entry',...COLS.slice(1).map(k=>e[k])])].map(r=>r.map(cell).join(',')).join('\r\n');
+function parseCSV(t){const rows=[[]];let v='',q=false;for(let i=0;i<t.length;i++){const ch=t[i];if(q){if(ch==='"'){if(t[i+1]==='"'){v+='"';i++}else q=false}else v+=ch}else if(ch==='"')q=true;else if(ch===','){rows.at(-1).push(v);v=''}else if(ch==='\n'){rows.at(-1).push(v);v='';rows.push([])}else if(ch!=='\r')v+=ch}rows.at(-1).push(v);return rows}
+const backupFile=()=>new File([toCSV()],`calories-${iso(new Date())}.csv`,{type:'text/csv'});
+function download(){const f=backupFile(),a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+$('download').onclick=download;
+$('share').onclick=async()=>{const files=[backupFile()];
+  if(navigator.canShare&&navigator.canShare({files})){try{await navigator.share({files})}catch(e){if(e.name!=='AbortError'){download();alert('Sharing failed, so the file was downloaded. Upload it to Drive.')}}}
+  else{download();alert('Sharing is not supported here, so the file was downloaded. Upload it to Drive.')}};
+$('importBtn').onclick=()=>$('file').click();
+$('file').onchange=async()=>{const f=$('file').files[0];$('file').value='';if(!f)return;
+  const [head,...rows]=parseCSV((await f.text()).replace(/^﻿/,''));
+  if(head.join()!==COLS.join())return alert('This is not a backup from this app.');
+  if(!confirm('Restore this backup? Matching entries and your goals will be overwritten.'))return;
+  const map=new Map(data.entries.map(e=>[e.id,e]));
+  for(const r of rows){const o=Object.fromEntries(COLS.map((k,i)=>[k,(r[i]??'').replace(/^'/,'')]));for(const k of ['kcal','p','c','f'])o[k]=+o[k]||0;
+    if(o.type==='goals')data.goals={kcal:o.kcal,p:o.p,c:o.c,f:o.f};
+    else if(o.type==='entry'&&o.id&&/^\d{4}-\d\d-\d\d$/.test(o.date)&&MEALS.includes(o.meal)){delete o.type;map.set(o.id,o)}}
+  data.entries=[...map.values()];persist();render();alert('Backup restored.')};
+render();
+navigator.storage?.persist?.();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
